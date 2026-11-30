@@ -34,7 +34,7 @@ returned `deployment_id` as the repo secret `LAZYBIRDS_DEPLOYMENT_ID`.
 
 | Input | Required | Description |
 |---|---|---|
-| `token` | ✅ | PAT with the `deployments.write` **and** `mcp.read` capabilities (the build poll uses `get_build`, a read tool) |
+| `token` | ✅ | PAT with the `deployments.write` capability — `mcp.read` recommended (`build: portal` polls the `get_build` tool; `build: github` polls the REST status endpoint, so read is optional there) |
 | `deployment_id` | — | Deployment UUID for updates (portal URL) |
 | `build` | — | `portal` (default) or `github` — see [Build modes](#build-modes) |
 | `app_slug` | 1st deploy | `pocketbase` / `nextjs` |
@@ -103,10 +103,13 @@ kind, detected from the project directory:
 1. Create your account at the portal and ask an admin for the feature flag
    (`pocketbase-proprio` / `nextjs-proprio`).
 2. **Chaves de integração** → Nova chave → mark **Implantações**
-   (`deployments.write`) **and Leitura** (`mcp.read`) → copy the PAT (shown
-   once) → repo secret `LAZYBIRDS_TOKEN`. Read is required: the action polls
-   `get_build` for the build status/log, and `get_build` is a read tool —
-   a write-only PAT fails the poll with `Ferramenta desconhecida: get_build`.
+   (`deployments.write`) → copy the PAT (shown once) → repo secret
+   `LAZYBIRDS_TOKEN`. **Leitura** (`mcp.read`) stays recommended: the poll of
+   `build: portal` uses the MCP `get_build` tool, which requires read. The poll
+   of `build: github` uses the REST status endpoint instead
+   (`GET /builds/artifact-status/<build_id>/`), which accepts a
+   `deployments.write`-only PAT — Cloudflare challenges `/mcp/` from GitHub
+   runner IPs (403 HTML), so the REST route keeps the poll working there.
 3. First deploy creates the app and prints the `deployment_id` → save it as
    `LAZYBIRDS_DEPLOYMENT_ID`.
 

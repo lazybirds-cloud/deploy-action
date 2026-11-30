@@ -201,36 +201,65 @@ URL=$(echo "$RESP" | jq -r '.result.structuredContent.url // empty')
 fi
 
 # ── 4. Wait for the build ────────────────────────────────────────────────
-# A failed poll (network blip, 502) is retried; only 5 failures in a row stop the job.
+# A failed poll (network blip, 5xx) is retried; only 5 failures in a row stop the job.
+# build: github polls via REST (GET /builds/artifact-status/<id>/) because
+# Cloudflare challenges /mcp/ (403 HTML) for GitHub runner IPs; build: portal
+# keeps using the MCP get_build tool.
 if [ -n "$BUILD_ID" ]; then
-  jq -n --arg id "$BUILD_ID" \
-    '{jsonrpc:"2.0", id:2, method:"tools/call", params:{name:"get_build", arguments:{build_id:$id, tail_lines:40}}}' \
-    > "$WORK/poll.json"
+  if [ "$BUILD_MODE" != "github" ]; then
+    jq -n --arg id "$BUILD_ID" \
+      '{jsonrpc:"2.0", id:2, method:"tools/call", params:{name:"get_build", arguments:{build_id:$id, tail_lines:40}}}' \
+      > "$WORK/poll.json"
+  fi
   START=$(date +%s)
   MISSES=0
   while :; do
     ELAPSED=$(( $(date +%s) - START ))
     [ "$ELAPSED" -ge "$WAIT_SECONDS" ] && fail "Timed out waiting for the build (${WAIT_SECONDS}s)."
-    HTTP=$(mcp_call "$WORK/poll.json" "$WORK/poll.txt")
-    if [ "$HTTP" != 200 ] || ! jq -e '.result.structuredContent' "$WORK/poll.txt" >/dev/null 2>&1; then
-      MISSES=$((MISSES + 1))
-      echo "build: status check failed (HTTP $HTTP, $MISSES/5)"
-      [ "$MISSES" -ge 5 ] && fail "LazyHost: could not read the build status (HTTP $HTTP)."
-      sleep 10
-      continue
+    if [ "$BUILD_MODE" = "github" ]; then
+      HTTP=$(curl -sS -X GET -H @"$WORK/auth.h" \
+        -o "$WORK/poll.json" -w '%{http_code}' \
+        "$PORTAL_URL/builds/artifact-status/$BUILD_ID/" || echo 000)
+      if [ "$HTTP" != 200 ] || ! jq -e '.status' "$WORK/poll.json" >/dev/null 2>&1; then
+        MISSES=$((MISSES + 1))
+        echo "build: status check failed (HTTP $HTTP, $MISSES/5)"
+        [ "$MISSES" -ge 5 ] && fail "LazyHost: could not read the build status (HTTP $HTTP)."
+        sleep 10
+        continue
+      fi
+      MISSES=0
+      S=$(jq -r '.status // "pending"' "$WORK/poll.json")
+      echo "build: $S (${ELAPSED}s)"
+      case "$S" in
+        succeeded) break ;;
+        failed|cancelled)
+          # REST devolve o log como string (com "\n"); array só por segurança.
+          jq -r '.log | if type == "array" then join("\n") else (. // "") end' "$WORK/poll.json" | tail -40
+          fail "Build $S on LazyHost — see the log above."
+          ;;
+      esac
+    else
+      HTTP=$(mcp_call "$WORK/poll.json" "$WORK/poll.txt")
+      if [ "$HTTP" != 200 ] || ! jq -e '.result.structuredContent' "$WORK/poll.txt" >/dev/null 2>&1; then
+        MISSES=$((MISSES + 1))
+        echo "build: status check failed (HTTP $HTTP, $MISSES/5)"
+        [ "$MISSES" -ge 5 ] && fail "LazyHost: could not read the build status (HTTP $HTTP)."
+        sleep 10
+        continue
+      fi
+      MISSES=0
+      S=$(jq -r '.result.structuredContent.status // "pending"' "$WORK/poll.txt")
+      echo "build: $S (${ELAPSED}s)"
+      case "$S" in
+        succeeded) break ;;
+        failed|cancelled)
+          # get_build devolve o log como array de linhas — junte antes de imprimir
+          # (jq -r numa lista sai como JSON array, com colchetes).
+          jq -r '.result.structuredContent.log | if type == "array" then join("\n") else . end // empty' "$WORK/poll.txt" | tail -40
+          fail "Build $S on LazyHost — see the log above."
+          ;;
+      esac
     fi
-    MISSES=0
-    S=$(jq -r '.result.structuredContent.status // "pending"' "$WORK/poll.txt")
-    echo "build: $S (${ELAPSED}s)"
-    case "$S" in
-      succeeded) break ;;
-      failed|cancelled)
-        # get_build devolve o log como array de linhas — junte antes de imprimir
-        # (jq -r numa lista sai como JSON array, com colchetes).
-        jq -r '.result.structuredContent.log | if type == "array" then join("\n") else . end // empty' "$WORK/poll.txt" | tail -40
-        fail "Build $S on LazyHost — see the log above."
-        ;;
-    esac
     sleep 10
   done
 fi
