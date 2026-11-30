@@ -8,6 +8,10 @@ MCP="$PORTAL_URL/mcp/"
 TOKEN="$INPUT_TOKEN"
 WAIT_SECONDS=$(( ${INPUT_WAIT_MINUTES:-15} * 60 ))
 BUILD_MODE="${INPUT_BUILD:-portal}"
+# Base das chamadas REST de artifact (upload + status). O Cloudflare desafia
+# IPs de runners (Managed Challenge no portal inteiro), então o modo github
+# fala com o host direto (DNS-only, sem CF) — mesmo padrão do registry-direct.
+REST_BASE="${INPUT_UPLOAD_URL:-https://builds-direct.lazybirds.cloud}"
 
 fail() { echo "::error::$1"; exit 1; }
 command -v zip >/dev/null || fail "zip is required"
@@ -126,7 +130,7 @@ if [ "$BUILD_MODE" = "github" ]; then
     -H 'Content-Type: application/x-tar+gzip' \
     --data-binary "@$WORK/artifact.tgz" \
     -o "$WORK/resp.json" -w "%{http_code}" \
-    "$PORTAL_URL/builds/artifact-upload/$DEP_ID/" || echo 000)
+    "$REST_BASE/builds/artifact-upload/$DEP_ID/" || echo 000)
   if [ "$HTTP" != "202" ]; then
     MSG=$(jq -r '.error // empty' "$WORK/resp.json" 2>/dev/null || true)
     # ${MSG%.} remove o ponto final da mensagem do portal (senão sai "..").
@@ -219,7 +223,7 @@ if [ -n "$BUILD_ID" ]; then
     if [ "$BUILD_MODE" = "github" ]; then
       HTTP=$(curl -sS -X GET -H @"$WORK/auth.h" \
         -o "$WORK/poll.json" -w '%{http_code}' \
-        "$PORTAL_URL/builds/artifact-status/$BUILD_ID/" || echo 000)
+        "$REST_BASE/builds/artifact-status/$BUILD_ID/" || echo 000)
       if [ "$HTTP" != 200 ] || ! jq -e '.status' "$WORK/poll.json" >/dev/null 2>&1; then
         MISSES=$((MISSES + 1))
         echo "build: status check failed (HTTP $HTTP, $MISSES/5)"

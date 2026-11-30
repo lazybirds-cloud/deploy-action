@@ -47,9 +47,16 @@ inputs:
     required: false
     default: ''
   portal_url:
-    description: LazyBirds Portal URL.
+    description: LazyBirds Portal URL (MCP control-plane — create, env, poll).
     required: false
     default: https://portal.lazybirds.cloud
+  upload_url:
+    description: >-
+      Base URL for the artifact REST calls (upload + status) in build: github.
+      Defaults to the DNS-only host builds-direct.lazybirds.cloud — the
+      Cloudflare front for portal.lazybirds.cloud challenges runner IPs.
+    required: false
+    default: https://builds-direct.lazybirds.cloud
   wait_minutes:
     description: Max minutes to wait for the build (job fails if it fails or times out).
     required: false
@@ -86,6 +93,7 @@ runs:
         INPUT_EXCLUDES: ${{ inputs.excludes }}
         INPUT_ROOT_DIR: ${{ inputs.root_dir }}
         INPUT_PORTAL_URL: ${{ inputs.portal_url }}
+        INPUT_UPLOAD_URL: ${{ inputs.upload_url }}
         INPUT_WAIT_MINUTES: ${{ inputs.wait_minutes }}
         GITHUB_SHA: ${{ github.sha }}
       run: ${{ github.action_path }}/entrypoint.sh
