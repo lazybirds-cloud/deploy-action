@@ -6,13 +6,19 @@ set -euo pipefail
 : "${SOURCE_DIR:?SOURCE_DIR obrigatório}"
 OUT="${ARTIFACT_PATH:?ARTIFACT_PATH obrigatório}"
 cd "$SOURCE_DIR"
-export CI=1 NEXT_TELEMETRY_DISABLED=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 NEXT_PRIVATE_STANDALONE=true NODE_ENV=production
+# CI=1 etc. antes do install. NODE_ENV=production NÃO: com ele setado no
+# install, npm/yarn1 omitem devDependencies (typescript/tailwind somem e o
+# next build quebra) — igual ao build.sh do portal.
+export CI=1 NEXT_TELEMETRY_DISABLED=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 if [ -f pnpm-lock.yaml ]; then PM="corepack pnpm"; elif [ -f yarn.lock ]; then PM="corepack yarn"; else PM="npm"; fi
 if [ -f pnpm-lock.yaml ]; then $PM install --frozen-lockfile
 elif [ -f yarn.lock ]; then $PM install
 elif [ -f package-lock.json ]; then npm ci --no-audit --no-fund
 else npm install --no-audit --no-fund
 fi
+# Forces output: 'standalone' sem mexer no next.config (igual ao build.sh).
+# NODE_ENV só aqui, DEPOIS do install — ver comentário acima.
+export NEXT_PRIVATE_STANDALONE=true NODE_ENV=production
 if node -e 'process.exit(require("./package.json").scripts?.build ? 0 : 1)'; then
   $PM run build
 else

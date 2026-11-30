@@ -12,6 +12,11 @@ BUILD_MODE="${INPUT_BUILD:-portal}"
 fail() { echo "::error::$1"; exit 1; }
 command -v zip >/dev/null || fail "zip is required"
 command -v jq >/dev/null || fail "jq is required"
+command -v curl >/dev/null || fail "curl is required"
+# Directory holding pack/, static_server.js etc. GITHUB_ACTION_PATH is only
+# set inside Actions — a local run (agent, non-GH CI) falls back to the
+# script's own directory.
+ACTION_DIR="${GITHUB_ACTION_PATH:-$(dirname "$0")}"
 case "$BUILD_MODE" in
   portal|github) ;;
   *) fail "build deve ser 'portal' ou 'github' (recebido: '$BUILD_MODE')." ;;
@@ -74,9 +79,9 @@ if [ "$BUILD_MODE" = "github" ]; then
     tar czf "$WORK/artifact.tgz" "${DIRS[@]}"
   else
     SOURCE_DIR="$INPUT_SOURCE_DIR" ARTIFACT_PATH="$WORK/artifact.tgz" \
-      bash "$GITHUB_ACTION_PATH/pack/nextjs.sh"
+      bash "$ACTION_DIR/pack/nextjs.sh"
   fi
-  SIZE=$(wc -c < "$WORK/artifact.tgz")
+  SIZE=$(wc -c < "$WORK/artifact.tgz" | tr -d '[:space:]')
   MAX=$((95 * 1024 * 1024))
   [ "$SIZE" -le "$MAX" ] || fail "artifact.tgz is $SIZE bytes; the limit is 95 MB (check your excludes)."
 
@@ -124,7 +129,8 @@ if [ "$BUILD_MODE" = "github" ]; then
     "$PORTAL_URL/builds/artifact-upload/$DEP_ID/" || echo 000)
   if [ "$HTTP" != "202" ]; then
     MSG=$(jq -r '.error // empty' "$WORK/resp.json" 2>/dev/null || true)
-    fail "LazyHost: artifact upload HTTP $HTTP${MSG:+ — $MSG}."
+    # ${MSG%.} remove o ponto final da mensagem do portal (senão sai "..").
+    fail "LazyHost: artifact upload HTTP $HTTP${MSG:+ — ${MSG%.}}."
   fi
   DEP_ID=$(jq -r '.deployment_id' "$WORK/resp.json")
   BUILD_ID=$(jq -r '.build_id' "$WORK/resp.json")
@@ -138,7 +144,7 @@ if [ -n "${INPUT_EXCLUDES:-}" ]; then
   for e in $INPUT_EXCLUDES; do EXCLUDES+=("-x" "$e"); done
 fi
 zip -qr "$WORK/app.zip" . "${EXCLUDES[@]}"
-SIZE=$(wc -c < "$WORK/app.zip")
+SIZE=$(wc -c < "$WORK/app.zip" | tr -d '[:space:]')
 MAX=$((50 * 1024 * 1024))
 [ "$SIZE" -le "$MAX" ] || fail "app.zip is $SIZE bytes; the limit is 50 MB (check your excludes)."
 # base64 em arquivo (linha-a-linha ok: o servidor ignora whitespace) —
@@ -219,7 +225,9 @@ if [ -n "$BUILD_ID" ]; then
     case "$S" in
       succeeded) break ;;
       failed|cancelled)
-        jq -r '.result.structuredContent.log // empty' "$WORK/poll.txt" | tail -40
+        # get_build devolve o log como array de linhas — junte antes de imprimir
+        # (jq -r numa lista sai como JSON array, com colchetes).
+        jq -r '.result.structuredContent.log | if type == "array" then join("\n") else . end // empty' "$WORK/poll.txt" | tail -40
         fail "Build $S on LazyHost — see the log above."
         ;;
     esac

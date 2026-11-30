@@ -9,7 +9,7 @@ branding:
 
 inputs:
   token:
-    description: LazyBirds PAT with the deployments.write capability (create it in Portal > Chaves de integração)
+    description: LazyBirds PAT with the deployments.write AND mcp.read capabilities (get_build polling needs read; create it in Portal > Chaves de integração)
     required: true
   app_slug:
     description: App slug for the FIRST deploy (e.g. pocketbase, nextjs). Required when deployment_id is not set.
