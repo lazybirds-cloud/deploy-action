@@ -9,7 +9,7 @@ branding:
 
 inputs:
   token:
-    description: LazyBirds PAT with the deployments.write capability (create it in Portal > Chaves de integração)
+    description: LazyBirds PAT with the deployments.write AND mcp.read capabilities (get_build polling needs read; create it in Portal > Chaves de integração)
     required: true
   app_slug:
     description: App slug for the FIRST deploy (e.g. pocketbase, nextjs). Required when deployment_id is not set.
@@ -19,6 +19,13 @@ inputs:
     description: Existing deployment UUID (from the deployment URL in the portal). Set for updates; leave empty for the first deploy.
     required: false
     default: ''
+  build:
+    description: >-
+      Where the app is built: 'portal' (default — current behavior: sends the
+      source zip; LazyHost builds it) or 'github' (the artifact is built here
+      on the runner and LazyHost only validates and publishes it).
+    required: false
+    default: 'portal'
   secret_env:
     description: 'JSON object of secret variables, e.g. {"KEY":"value"}. Written to the release K8s Secret; values are never returned.'
     required: false
@@ -40,9 +47,16 @@ inputs:
     required: false
     default: ''
   portal_url:
-    description: LazyBirds Portal URL.
+    description: LazyBirds Portal URL (MCP control-plane — create, env, poll).
     required: false
     default: https://portal.lazybirds.cloud
+  upload_url:
+    description: >-
+      Base URL for the artifact REST calls (upload + status) in build: github.
+      Defaults to the DNS-only host builds-direct.lazybirds.cloud — the
+      Cloudflare front for portal.lazybirds.cloud challenges runner IPs.
+    required: false
+    default: https://builds-direct.lazybirds.cloud
   wait_minutes:
     description: Max minutes to wait for the build (job fails if it fails or times out).
     required: false
@@ -72,12 +86,14 @@ runs:
         INPUT_TOKEN: ${{ inputs.token }}
         INPUT_APP_SLUG: ${{ inputs.app_slug }}
         INPUT_DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+        INPUT_BUILD: ${{ inputs.build }}
         INPUT_SECRET_ENV: ${{ inputs.secret_env }}
         INPUT_ENV: ${{ inputs.env }}
         INPUT_SOURCE_DIR: ${{ inputs.source_dir }}
         INPUT_EXCLUDES: ${{ inputs.excludes }}
         INPUT_ROOT_DIR: ${{ inputs.root_dir }}
         INPUT_PORTAL_URL: ${{ inputs.portal_url }}
+        INPUT_UPLOAD_URL: ${{ inputs.upload_url }}
         INPUT_WAIT_MINUTES: ${{ inputs.wait_minutes }}
         GITHUB_SHA: ${{ github.sha }}
       run: ${{ github.action_path }}/entrypoint.sh

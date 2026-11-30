@@ -12,9 +12,13 @@ Portal MCP API. Works from any agent that can run `curl`.
 
 1. A LazyBirds account (portal.lazybirds.cloud) with the **feature flag** for
    the app kind (admins grant it — e.g. `pocketbase-proprio`).
-2. A PAT with the **deployments.write** capability: Portal →
-   **Chaves de integração** → Nova chave → mark `deployments.write`.
-   The key is shown once; store it safely.
+2. A PAT with the **Implantações** (`deployments.write`) capability: Portal →
+   **Chaves de integração** → Nova chave → mark it. The key is shown once;
+   store it safely. **Leitura** (`mcp.read`) is recommended: the MCP
+   `get_build` poll (build status/log) is a read tool — a write-only PAT
+   fails with `Ferramenta desconhecida: get_build`. Only the artifact
+   workflow (`build: github`, where the runner polls the REST
+   `/builds/artifact-status/` endpoint) works with a write-only PAT.
 3. Env for this session: `LAZYHOST_TOKEN=<PAT>` (do not echo the token).
 
 ## Endpoint and auth
@@ -73,7 +77,11 @@ rm -f auth.h
 Read `result.structuredContent`: `.id` (deployment), `.build.id` (build),
 `.url` (public URL). Poll `get_build` every 10 s until the build reaches
 `succeeded` (the platform restarts the release with the new version).
-HTTP 401/403 = the token is missing, wrong or lacks `deployments.write`.
+HTTP 401/403 = the token is missing, wrong or lacks `deployments.write`
+(or `mcp.read` — the `get_build` poll is a read tool). The GitHub Action's
+`build: github` mode polls the REST endpoint
+`GET /builds/artifact-status/<build_id>/` instead — same JSON fields
+(`status`, `log`), usable from runners where Cloudflare challenges `/mcp/`.
 
 ## Recipe: update (new version)
 
