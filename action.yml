@@ -19,6 +19,13 @@ inputs:
     description: Existing deployment UUID (from the deployment URL in the portal). Set for updates; leave empty for the first deploy.
     required: false
     default: ''
+  build:
+    description: >-
+      Where the app is built: 'portal' (default — current behavior: sends the
+      source zip; LazyHost builds it) or 'github' (the artifact is built here
+      on the runner and LazyHost only validates and publishes it).
+    required: false
+    default: 'portal'
   secret_env:
     description: 'JSON object of secret variables, e.g. {"KEY":"value"}. Written to the release K8s Secret; values are never returned.'
     required: false
@@ -72,6 +79,7 @@ runs:
         INPUT_TOKEN: ${{ inputs.token }}
         INPUT_APP_SLUG: ${{ inputs.app_slug }}
         INPUT_DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+        INPUT_BUILD: ${{ inputs.build }}
         INPUT_SECRET_ENV: ${{ inputs.secret_env }}
         INPUT_ENV: ${{ inputs.env }}
         INPUT_SOURCE_DIR: ${{ inputs.source_dir }}

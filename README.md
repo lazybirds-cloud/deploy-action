@@ -36,6 +36,7 @@ returned `deployment_id` as the repo secret `LAZYBIRDS_DEPLOYMENT_ID`.
 |---|---|---|
 | `token` | ✅ | PAT with the `deployments.write` capability |
 | `deployment_id` | — | Deployment UUID for updates (portal URL) |
+| `build` | — | `portal` (default) or `github` — see [Build modes](#build-modes) |
 | `app_slug` | 1st deploy | `pocketbase` / `nextjs` |
 | `secret_env` / `env` | — | JSON objects (`{"KEY":"value"}`) |
 | `source_dir` | — | Project directory (default `.`) |
@@ -47,6 +48,55 @@ returned `deployment_id` as the repo secret `LAZYBIRDS_DEPLOYMENT_ID`.
 ### Outputs
 
 `deployment_id`, `build_id`, `build_status`, `url`.
+
+## Build modes
+
+`build: portal` (the default) — everything as before: the action zips the
+source and sends it through the portal MCP (`create_deployment` /
+`upload_deployment_version`); LazyHost builds the project (installs deps,
+`next build`, PocketBase boot-check) and publishes it.
+
+`build: github` — artifact-first: the app is built **on the runner** and the
+resulting artifact is uploaded via REST to
+`POST /builds/artifact-upload/<deployment_id>/` (PAT bearer, cap 95 MB — the
+portal answers `202 {deployment_id, build_id}` and builds/publishes it; no
+source zip flows through the MCP). What goes into the artifact depends on the
+kind, detected from the project directory:
+
+- **PocketBase** — the artifact is just your `pb_hooks/`, `pb_migrations/` and
+  `pb_public/` directories, tarred (the official pb binary is injected by
+  LazyHost with the platform's version/arch — don't ship one).
+- **Next.js** — `pack/nextjs.sh` installs dependencies (npm ci / pnpm
+  --frozen-lockfile / yarn), runs the build and packs the standalone output
+  with `lazyhost.js` at the artifact root (the same contract the portal build
+  produces; the runtime runs `node lazyhost.js`). Static exports (`out/`) are
+  not supported with `build: github` in v1 — the portal's static server is
+  injected on its side; use `build: portal` for those.
+- **First deploy**: only PocketBase can start with `build: github` (the
+  deployment is created blank via MCP, then the artifact is uploaded). A
+  Next.js app needs its first deploy with `build: portal` (so env vars,
+  resources and the deployment are set up) — after that, switch to
+  `build: github`.
+
+### PocketBase — updates with build: github
+
+```yaml
+- uses: lazybirds-cloud/deploy-action@main
+  with:
+    token: ${{ secrets.LAZYBIRDS_TOKEN }}
+    deployment_id: ${{ secrets.LAZYBIRDS_DEPLOYMENT_ID }}
+    build: github
+```
+
+### Next.js — updates with build: github (after the first deploy via portal)
+
+```yaml
+- uses: lazybirds-cloud/deploy-action@main
+  with:
+    token: ${{ secrets.LAZYBIRDS_TOKEN }}
+    deployment_id: ${{ secrets.LAZYBIRDS_DEPLOYMENT_ID }}
+    build: github
+```
 
 ## One-time setup
 
